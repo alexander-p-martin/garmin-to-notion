@@ -1,3 +1,4 @@
+import os
 from datetime import date, timedelta
 
 from dotenv import load_dotenv
@@ -7,14 +8,25 @@ from src.helpers import get_garmin_client, get_notion_client
 
 def get_all_daily_steps(garmin):
     """
-    Get last x days of daily step count data from Garmin Connect.
+    Get daily step counts from Garmin Connect, excluding today.
+
+    Defaults to yesterday only. Set GARMIN_STEPS_BACKFILL_DAYS (e.g. 1300) to load history.
+    Fetched in 28-day chunks to stay within Garmin's per-request range limit.
     """
-    startdate = date.today() - timedelta(days=1)
-    daterange = [startdate + timedelta(days=x)
-                 for x in range((date.today() - startdate).days)]  # excl. today
+    days = max(1, int(os.getenv("GARMIN_STEPS_BACKFILL_DAYS", "1")))
+    end = date.today() - timedelta(days=1)
+    start = end - timedelta(days=days - 1)
+
     daily_steps = []
-    for d in daterange:
-        daily_steps += garmin.get_daily_steps(d.isoformat(), d.isoformat())
+    chunk_start = start
+    while chunk_start <= end:
+        chunk_end = min(chunk_start + timedelta(days=27), end)
+        daily_steps += garmin.get_daily_steps(chunk_start.isoformat(), chunk_end.isoformat()) or []
+        chunk_start = chunk_end + timedelta(days=1)
+
+    # Skip days with no data (e.g. before the watch was owned)
+    daily_steps = [d for d in daily_steps if d.get('totalSteps')]
+    print(f"Fetched {len(daily_steps)} days of steps from Garmin ({start} to {end}).")
     return daily_steps
 
 
@@ -45,8 +57,8 @@ def steps_need_update(existing_steps, new_steps):
     return (
         existing_props['Total Steps']['number'] != new_steps.get('totalSteps') or
         existing_props['Step Goal']['number'] != new_steps.get('stepGoal') or
-        existing_props['Total Distance (km)']['number'] != new_steps.get('totalDistance') or
-        existing_props['Activity Type']['title'] != activity_type
+        existing_props['Total Distance (km)']['number'] != round((new_steps.get('totalDistance') or 0) / 1000, 2) or
+        ''.join(t['plain_text'] for t in existing_props['Activity Type']['title']) != activity_type
     )
 
 

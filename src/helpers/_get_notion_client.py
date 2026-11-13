@@ -1,7 +1,36 @@
 import os
+import time
 from dataclasses import dataclass
 
-from notion_client import Client
+from notion_client import Client as _BaseClient
+from notion_client.errors import HTTPResponseError
+
+# Notion allows ~3 requests/second per integration.
+MIN_SECONDS_BETWEEN_REQUESTS = 0.35
+MAX_RETRIES = 6
+
+
+class Client(_BaseClient):
+    """Notion client that paces requests and retries on rate limits / server errors."""
+
+    _last_request_at = 0.0
+
+    def request(self, *args, **kwargs):
+        for attempt in range(MAX_RETRIES + 1):
+            wait = MIN_SECONDS_BETWEEN_REQUESTS - (time.monotonic() - self._last_request_at)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_request_at = time.monotonic()
+            try:
+                return super().request(*args, **kwargs)
+            except HTTPResponseError as e:
+                status = getattr(e, "status", None)
+                if attempt == MAX_RETRIES or not (status == 429 or (status and status >= 500)):
+                    raise
+                retry_after = e.headers.get("Retry-After") if getattr(e, "headers", None) else None
+                delay = float(retry_after) if retry_after else min(2 ** attempt, 30)
+                print(f"Notion returned {status}; retrying in {delay:.0f}s...")
+                time.sleep(delay)
 
 @dataclass(frozen=True)
 class NotionDatabases:

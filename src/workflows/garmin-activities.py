@@ -34,7 +34,16 @@ ACTIVITY_ICONS = {
 
 
 def get_all_activities(garmin_client: GarminClient, limit: int = 1000) -> list[dict]:
-    return garmin_client.get_activities(0, limit)
+    # Fetch in pages so large limits work for full-history backfills.
+    activities: list[dict] = []
+    page_size = 100
+    while len(activities) < limit:
+        batch = garmin_client.get_activities(len(activities), min(page_size, limit - len(activities)))
+        if not batch:
+            break
+        activities.extend(batch)
+    print(f"Fetched {len(activities)} activities from Garmin.")
+    return activities
 
 
 def format_activity_type(activity_type: str, activity_name: str = "") -> tuple[str, str]:
@@ -53,7 +62,8 @@ def format_activity_type(activity_type: str, activity_name: str = "") -> tuple[s
         "Indoor Rowing": "Rowing",
         "Speed Walking": "Walking",
         "Strength Training": "Strength",
-        "Treadmill Running": "Running"
+        "Treadmill Running": "Running",
+        "Trail Running": "Running"
     }
 
     # Special replacement for Rowing V2
@@ -141,7 +151,6 @@ def activity_exists(
                 {"property": "Date", "date": {"on_or_after": lookup_min_date.isoformat()}},
                 {"property": "Date", "date": {"on_or_before": lookup_max_date.isoformat()}},
                 # Further refine the search by activity type and name
-                {"property": "Activity Type", "select": {"equals": lookup_type}},
                 {"property": "Activity Name", "title": {"equals": activity_name}}
             ]
         }
