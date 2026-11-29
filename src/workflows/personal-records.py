@@ -11,6 +11,9 @@ def get_icon_for_record(activity_name):
         "1mi": "⚡",
         "5K": "👟",
         "10K": "⭐",
+        "Half Marathon": "🏅",
+        "Marathon": "🏆",
+        "40K Ride": "🚴",
         "Longest Run": "🏃",
         "Longest Ride": "🚴",
         "Total Ascent": "🚵",
@@ -54,63 +57,34 @@ def format_activity_name(activity_name):
     return activity_name
 
 
+def format_duration(total_seconds):
+    total_seconds = round(total_seconds)
+    hours, rem = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rem, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
+def format_pace_per_mile(seconds_per_mile):
+    minutes, seconds = divmod(round(seconds_per_mile), 60)
+    return f"{minutes}:{seconds:02d} /mi"
+
+
 def format_garmin_value(value, activity_type, typeId):
-    if typeId == 1:  # 1K
-        total_seconds = round(value)  # Round to the nearest second
-        minutes = total_seconds // 60
-        seconds = total_seconds % 60
-        formatted_value = f"{minutes}:{seconds:02d} /km"
-        pace = formatted_value  # For these types, the value is the pace
-        return formatted_value, pace
+    # Race-distance records (value = elapsed seconds): show the time, plus pace per mile
+    race_distance_miles = {1: 1 / 1.609344, 2: 1.0, 3: 5 / 1.609344, 4: 10 / 1.609344,  # 1K, 1mi, 5K, 10K
+                           5: 13.1094, 6: 26.2188}  # Half Marathon, Marathon
+    if typeId in race_distance_miles:
+        return format_duration(value), format_pace_per_mile(value / race_distance_miles[typeId])
 
-    if typeId == 2:  # 1mile
-        total_seconds = round(value)  # Round to the nearest second
-        minutes = total_seconds // 60
-        seconds = total_seconds % 60
-        formatted_value = f"{minutes}:{seconds:02d}"
-        total_pseconds = total_seconds / 1.60934  # Divide by 1.60934 to get pace per km
-        pminutes = int(total_pseconds // 60)  # Convert to integer
-        pseconds = int(total_pseconds % 60)  # Convert to integer
-        formatted_pace = f"{pminutes}:{pseconds:02d} /km"
-        return formatted_value, formatted_pace
+    if typeId == 11:  # 40K Ride (value = elapsed seconds): show the time, plus average mph
+        return format_duration(value), f"{(40 / 1.609344) / (value / 3600):.1f} mph"
 
-    if typeId == 3:  # 5K
-        total_seconds = round(value)
-        minutes = total_seconds // 60
-        seconds = total_seconds % 60
-        formatted_value = f"{minutes}:{seconds:02d}"
-        total_pseconds = total_seconds // 5  # Divide by 5km
-        pminutes = total_pseconds // 60
-        pseconds = total_pseconds % 60
-        formatted_pace = f"{pminutes}:{pseconds:02d} /km"
-        return formatted_value, formatted_pace
-
-    if typeId == 4:  # 10K
-        # Round to the nearest second
-        total_seconds = round(value)
-        hours = total_seconds // 3600
-        minutes = (total_seconds % 3600) // 60
-        seconds = total_seconds % 60
-        if hours > 0:
-            formatted_value = f"{hours}:{minutes:02d}:{seconds:02d}"
-        else:
-            formatted_value = f"{minutes}:{seconds:02d}"
-        total_pseconds = total_seconds // 10  # Divide by 10km
-        phours = total_pseconds // 3600
-        pminutes = (total_pseconds % 3600) // 60
-        pseconds = total_pseconds % 60
-        formatted_pace = f"{pminutes}:{pseconds:02d} /km"
-        return formatted_value, formatted_pace
-
-    if typeId in [7, 8]:  # Longest Run, Longest Ride
-        value_km = value / 1000
-        formatted_value = f"{value_km:.2f} km"
-        pace = ""  # No pace for these types
-        return formatted_value, pace
+    if typeId in [7, 8]:  # Longest Run, Longest Ride (value = meters)
+        return f"{value / 1609.344:.2f} mi", ""
 
     if typeId == 9:  # Total Ascent
-        value_m = int(value)
-        formatted_value = f"{value_m:,} m"
+        value_ft = round(value * 3.28084)
+        formatted_value = f"{value_ft:,} ft"
         pace = ""
         return formatted_value, pace
 
@@ -153,10 +127,13 @@ def replace_activity_name_by_typeId(typeId):
         2: "1mi",
         3: "5K",
         4: "10K",
+        5: "Half Marathon",
+        6: "Marathon",
         7: "Longest Run",
         8: "Longest Ride",
         9: "Total Ascent",
         10: "Max Avg Power (20 min)",
+        11: "40K Ride",
         12: "Most Steps in a Day",
         13: "Most Steps in a Week",
         14: "Most Steps in a Month",

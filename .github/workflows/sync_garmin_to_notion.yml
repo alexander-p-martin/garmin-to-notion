@@ -2,20 +2,24 @@ name: Sync Garmin to Notion
 
 on:
   schedule:
-    - cron: '0 1 * * *' # Daily
+    # Weekly, Sunday night Central time: 03:00 UTC Monday = 9pm CST / 10pm CDT Sunday
+    - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
       GARMIN_ACTIVITIES_FETCH_LIMIT:
         type: number
-        default: 10
+        default: 30
+      GARMIN_STEPS_BACKFILL_DAYS:
+        type: number
+        default: 8
 env:
-  TZ: 'America/Toronto'
+  TZ: 'America/Chicago'
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
@@ -30,11 +34,13 @@ jobs:
           NOTION_DB_ID: ${{ secrets.NOTION_DB_ID }}
           NOTION_PR_DB_ID: ${{ secrets.NOTION_PR_DB_ID }}
           NOTION_STEPS_DB_ID: ${{ secrets.NOTION_STEPS_DB_ID }}
-          NOTION_SLEEP_DB_ID: ${{ secrets.NOTION_SLEEP_DB_ID }}
-          GARMIN_ACTIVITIES_FETCH_LIMIT: ${{ inputs.GARMIN_ACTIVITIES_FETCH_LIMIT || '10' }}
-          TZ: 'America/Toronto'
+          # A week's worth of activities and steps (with margin), since this runs weekly
+          GARMIN_ACTIVITIES_FETCH_LIMIT: ${{ inputs.GARMIN_ACTIVITIES_FETCH_LIMIT || '30' }}
+          GARMIN_STEPS_BACKFILL_DAYS: ${{ inputs.GARMIN_STEPS_BACKFILL_DAYS || '8' }}
+          TZ: 'America/Chicago'
         run: |
           uv run python -m src.workflows.garmin-activities
           uv run python -m src.workflows.personal-records
           uv run python -m src.workflows.daily-steps
-          uv run python -m src.workflows.sleep-data
+          # Sleep sync disabled: no Notion sleep database configured (NOTION_SLEEP_DB_ID)
+          # uv run python -m src.workflows.sleep-data

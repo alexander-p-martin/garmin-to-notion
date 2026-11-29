@@ -8,7 +8,7 @@ from notion_client import Client as NotionClient
 from src.helpers import get_garmin_client, get_notion_client
 
 # Your local time zone, replace with the appropriate one if needed
-local_tz = pytz.timezone('America/Toronto')
+local_tz = pytz.timezone('America/Chicago')
 
 ACTIVITY_ICONS = {
     "Barre": "https://img.icons8.com/?size=100&id=66924&format=png&color=000000",
@@ -85,6 +85,12 @@ def format_activity_type(activity_type: str, activity_name: str = "") -> tuple[s
         return "Meditation", "Meditation"
     if activity_name and "barre" in activity_name.lower():
         return "Strength", "Barre"
+    if activity_name and "strength1" in activity_name.lower():
+        return "Strength", "Strength"
+    if activity_name and any(n in activity_name.lower() for n in ("edina tkd", "st louis park tkd", "minneapolis tkd")):
+        return "Strength", "Strength"
+    if activity_name and "tkd" in activity_name.lower():
+        return "Taekwondo", "Taekwondo"
     if activity_name and "stretch" in activity_name.lower():
         return "Stretching", "Stretching"
 
@@ -118,10 +124,10 @@ def format_training_effect(training_effect_label: str) -> str:
 
 def format_pace(average_speed: float) -> str:
     if average_speed > 0:
-        pace_min_km = 1000 / (average_speed * 60)  # Convert to min/km
-        minutes = int(pace_min_km)
-        seconds = int((pace_min_km - minutes) * 60)
-        return f"{minutes}:{seconds:02d} min/km"
+        pace_min_mi = 1609.344 / (average_speed * 60)  # Convert m/s to min/mile
+        minutes = int(pace_min_mi)
+        seconds = int((pace_min_mi - minutes) * 60)
+        return f"{minutes}:{seconds:02d} min/mi"
     else:
         return ""
 
@@ -176,30 +182,31 @@ def activity_needs_update(existing_activity: dict, new_activity: dict) -> bool:
     )
 
     return (
-        existing_props['Distance (km)']['number'] != round(new_activity.get('distance', 0) / 1000, 2) or
+        existing_props['Distance (mi)']['number'] != round(new_activity.get('distance', 0) / 1609.344, 2) or
         existing_props['Duration (min)']['number'] != round(new_activity.get('duration', 0) / 60, 2) or
         existing_props['Calories']['number'] != round(new_activity.get('calories', 0)) or
-        existing_props['Avg Pace']['rich_text'][0]['text']['content'] != format_pace(
+        ''.join(t['plain_text'] for t in existing_props['Avg Pace']['rich_text']) != format_pace(
         new_activity.get('averageSpeed', 0)
     ) or
         existing_props['Avg Power']['number'] != round(new_activity.get('avgPower', 0), 1) or
         existing_props['Max Power']['number'] != round(new_activity.get('maxPower', 0), 1) or
-        existing_props['Training Effect']['select']['name'] != format_training_effect(
+        (existing_props['Training Effect']['select'] or {}).get('name') != format_training_effect(
         new_activity.get('trainingEffectLabel', 'Unknown')
     ) or
         existing_props['Aerobic']['number'] != round(new_activity.get('aerobicTrainingEffect', 0), 1) or
-        existing_props['Aerobic Effect']['select']['name'] != format_training_message(
+        (existing_props['Aerobic Effect']['select'] or {}).get('name') != format_training_message(
         new_activity.get('aerobicTrainingEffectMessage', 'Unknown')
     ) or
         existing_props['Anaerobic']['number'] != round(new_activity.get('anaerobicTrainingEffect', 0), 1) or
-        existing_props['Anaerobic Effect']['select']['name'] != format_training_message(
+        (existing_props['Anaerobic Effect']['select'] or {}).get('name') != format_training_message(
         new_activity.get('anaerobicTrainingEffectMessage', 'Unknown')
     ) or
         existing_props['PR']['checkbox'] != new_activity.get('pr', False) or
         existing_props['Fav']['checkbox'] != new_activity.get('favorite', False) or
-        existing_props['Activity Type']['select']['name'] != activity_type or
-        (has_subactivity and existing_props['Subactivity Type']['select']['name'] != activity_subtype) or
-        (not has_subactivity)  # If the property doesn't exist, we need an update
+        # Activity Type / Subactivity Type are only filled when empty, so manual
+        # recategorizations in Notion are never overwritten by later syncs.
+        existing_props['Activity Type']['select'] is None or
+        not has_subactivity
     )
 
 
@@ -220,7 +227,7 @@ def create_activity(notion_client: NotionClient, database_id: str, activity: dic
         "Activity Type": {"select": {"name": activity_type}},
         "Subactivity Type": {"select": {"name": activity_subtype}},
         "Activity Name": {"title": [{"text": {"content": activity_name}}]},
-        "Distance (km)": {"number": round(activity.get('distance', 0) / 1000, 2)},
+        "Distance (mi)": {"number": round(activity.get('distance', 0) / 1609.344, 2)},
         "Duration (min)": {"number": round(activity.get('duration', 0) / 60, 2)},
         "Calories": {"number": round(activity.get('calories', 0))},
         "Avg Pace": {"rich_text": [{"text": {"content": format_pace(activity.get('averageSpeed', 0))}}]},
@@ -261,10 +268,12 @@ def update_activity(notion_client: NotionClient, existing_activity: dict, new_ac
     # Get icon for the activity type
     icon_url = ACTIVITY_ICONS.get(activity_subtype if activity_subtype != activity_type else activity_type)
 
+    existing_props = existing_activity['properties']
+    type_is_empty = existing_props['Activity Type']['select'] is None
+    subtype_is_empty = (existing_props.get('Subactivity Type') or {}).get('select') is None
+
     properties = {
-        "Activity Type": {"select": {"name": activity_type}},
-        "Subactivity Type": {"select": {"name": activity_subtype}},
-        "Distance (km)": {"number": round(new_activity.get('distance', 0) / 1000, 2)},
+        "Distance (mi)": {"number": round(new_activity.get('distance', 0) / 1609.344, 2)},
         "Duration (min)": {"number": round(new_activity.get('duration', 0) / 60, 2)},
         "Calories": {"number": round(new_activity.get('calories', 0))},
         "Avg Pace": {"rich_text": [{"text": {"content": format_pace(new_activity.get('averageSpeed', 0))}}]},
@@ -285,12 +294,18 @@ def update_activity(notion_client: NotionClient, existing_activity: dict, new_ac
         "Fav": {"checkbox": new_activity.get('favorite', False)}
     }
 
+    # Never overwrite a category that is already set (it may have been recategorized by hand)
+    if type_is_empty:
+        properties["Activity Type"] = {"select": {"name": activity_type}}
+    if subtype_is_empty:
+        properties["Subactivity Type"] = {"select": {"name": activity_subtype}}
+
     update = {
         "page_id": existing_activity['id'],
         "properties": properties,
     }
 
-    if icon_url:
+    if icon_url and type_is_empty:
         update["icon"] = {"type": "external", "external": {"url": icon_url}}
 
     notion_client.pages.update(**update)
