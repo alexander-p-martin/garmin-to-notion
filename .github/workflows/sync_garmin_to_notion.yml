@@ -2,8 +2,8 @@ name: Sync Garmin to Notion
 
 on:
   schedule:
-    # Weekly, Sunday night Central time: 03:00 UTC Monday = 9pm CST / 10pm CDT Sunday
-    - cron: '0 3 * * 1'
+    # Weekly, Sunday morning Central time: 12:00 UTC Sunday = 6am CST / 7am CDT
+    - cron: '0 12 * * 0'
   workflow_dispatch:
     inputs:
       GARMIN_ACTIVITIES_FETCH_LIMIT:
