@@ -44,11 +44,26 @@ Once complete, the script will print your token between two lines of `=` signs.
 
 Once done, continue to [Step 5 — Set Environment Secrets](README.md#5-set-environment-secrets).
 
+## Keep the token fresh :arrows_counterclockwise:
+
+Garmin can issue a new refresh token each time the workflow refreshes your session, which makes the one in
+`GARMIN_AUTH_TOKEN` go stale. To handle that, the workflow saves the latest token back to the secret at the end of every
+run. For that it needs a personal access token that can write repository secrets:
+
+* Go to **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens** and click
+  **Generate new token**
+  * **Repository access:** only this repository
+  * **Permissions → Repository permissions → Secrets:** Read and write
+* Copy the token, then add it to this repository as a new Actions secret named `GH_SECRETS_PAT`
+
+Without `GH_SECRETS_PAT` the sync still runs, but shows a warning and you'll likely need to regenerate the Garmin token
+every week or so.
+
 ## Token expiry :hourglass:
 
-The token refreshes itself automatically on each run. You should never need to repeat this process unless you change
-your Garmin password or explicitly revoke access from your Garmin account settings.
+With `GH_SECRETS_PAT` set, you shouldn't need to repeat this process unless you change your Garmin password, revoke
+access from your Garmin account settings, or the fine-grained PAT expires (check its expiry date).
 
-If the workflow suddenly fails with a **401 error**, this means Garmin has invalidated your session — most likely
-because you changed your Garmin password or Garmin detected unusual activity on your account. Simply repeat the steps
-above to generate a new token and update the secret.
+If the workflow fails with a **401 error** or `Failed to retrieve social profile`, Garmin has rejected the saved token.
+The log will usually show a `DI token refresh failed` line just above. Repeat the steps above to generate a new token and
+update the `GARMIN_AUTH_TOKEN` secret.

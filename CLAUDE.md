@@ -25,7 +25,8 @@ Workflow files have hyphenated names, so they can't be imported normally. Run th
 
 Env vars are loaded from `.env` via `python-dotenv` (template: [.example.env](.example.env)); in CI they come from repo secrets.
 
-- `GARMIN_AUTH_TOKEN`: inline OAuth token JSON (not a file path). It is refreshed in memory each run and never persisted. See the comment in [src/helpers/_get_garmin_client.py](src/helpers/_get_garmin_client.py) and [README_AUTH_SETUP.md](README_AUTH_SETUP.md). A 401 means you need to generate a new token.
+- `GARMIN_AUTH_TOKEN`: inline OAuth token JSON (not a file path). Garmin can rotate the refresh token on each refresh, so the token must be persisted between runs.
+- `GARMIN_TOKEN_FILE` (optional; set in CI): path to a JSON token file. It is seeded from `GARMIN_AUTH_TOKEN`, passed to `garminconnect` as a path so refreshes are written back to it, and shared by every script in a run. The workflow's last step saves it to the `GARMIN_AUTH_TOKEN` secret using the `GH_SECRETS_PAT` secret (a fine-grained PAT with Secrets read/write). Without it (e.g. locally), the token is used inline and refreshed in memory only. See [src/helpers/_get_garmin_client.py](src/helpers/_get_garmin_client.py) and [README_AUTH_SETUP.md](README_AUTH_SETUP.md). A 401 / `Failed to retrieve social profile` means you need to generate a new token.
 - `NOTION_TOKEN`, `NOTION_DB_ID` (activities), `NOTION_PR_DB_ID`, `NOTION_STEPS_DB_ID`, `NOTION_SLEEP_DB_ID`.
 - `GARMIN_ACTIVITIES_FETCH_LIMIT` (default 10 locally, 30 in CI): how many recent activities to fetch, paged 100 at a time, so large values work for a full-history backfill.
 - `GARMIN_STEPS_BACKFILL_DAYS` (default 1, which means only yesterday; 8 in CI): fetched in 28-day chunks because of Garmin's range limit.

@@ -30,6 +30,8 @@ jobs:
       - name: Run script
         env:
           GARMIN_AUTH_TOKEN: ${{ secrets.GARMIN_AUTH_TOKEN }}
+          # Each script loads the latest token from here and writes the refreshed one back
+          GARMIN_TOKEN_FILE: ${{ runner.temp }}/garmin_tokens.json
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_DB_ID: ${{ secrets.NOTION_DB_ID }}
           NOTION_PR_DB_ID: ${{ secrets.NOTION_PR_DB_ID }}
@@ -44,3 +46,24 @@ jobs:
           uv run python -m src.workflows.daily-steps
           # Sleep sync disabled: no Notion sleep database configured (NOTION_SLEEP_DB_ID)
           # uv run python -m src.workflows.sleep-data
+
+      # Garmin can hand out a new refresh token on every refresh, so save the latest
+      # one back to the secret; otherwise next week's run starts from a stale token.
+      # Needs a fine-grained PAT with "Secrets: Read and write" on this repo, stored
+      # as the GH_SECRETS_PAT secret (the built-in GITHUB_TOKEN can't write secrets).
+      - name: Save refreshed Garmin token
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
+          GARMIN_TOKEN_FILE: ${{ runner.temp }}/garmin_tokens.json
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::GH_SECRETS_PAT is not set; the refreshed Garmin token was not saved."
+            exit 0
+          fi
+          if ! jq -e '.di_token and .di_refresh_token' "$GARMIN_TOKEN_FILE" > /dev/null 2>&1; then
+            echo "No valid refreshed token found; leaving GARMIN_AUTH_TOKEN unchanged."
+            exit 0
+          fi
+          gh secret set GARMIN_AUTH_TOKEN --repo "$GITHUB_REPOSITORY" < "$GARMIN_TOKEN_FILE"
+          echo "GARMIN_AUTH_TOKEN updated."
